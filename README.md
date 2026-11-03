@@ -128,6 +128,20 @@ Notes:
 - The container reports health at `/healthz`.
 - Take regular backups from **Settings → Download backup** (or Dokploy volume backups if you have S3 set up).
 
+## Passwords
+
+- **Change your own password**: click your name at the bottom of the sidebar → **Password**.
+- **Reset someone else's** (owner only): **Users & agents → Edit → New password**.
+- **Owner locked out** (forgot the password): run the reset command where the CRM runs.
+  - On this computer, from the project folder:
+    ```bash
+    npm run reset-password                                  # lists the usernames
+    npm run reset-password -- your-username NewPassword123
+    ```
+  - On Dokploy: open the application → its container **terminal**, and run the same commands
+    (`npm run reset-password -- your-username NewPassword123`).
+  It re-enables the account and logs it out everywhere. Log in with the new password, then change it under **Password**.
+
 ## Branding
 
 The app uses the Support Zone logo (`public/brand/logo.png`) and colours: sky blue `#2ea9d8` → deep blue `#2271bc` gradient, with near-black `#1e1e1e`.

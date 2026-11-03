@@ -6,7 +6,8 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "seed:demo": "node seed-demo.js"
+    "seed:demo": "node seed-demo.js",
+    "reset-password": "node reset-password.js"
   },
   "engines": {
     "node": ">=22.13"
