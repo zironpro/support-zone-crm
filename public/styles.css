@@ -103,6 +103,7 @@ h1, h2, h3 { margin: 0; line-height: 1.2; }
 .b-void { background: #eef2f6; color: #94a3b8; text-decoration: line-through; }
 .b-owner { background: #ececec; color: var(--ink); }
 .b-agent { background: var(--accent-soft); color: var(--accent-ink); }
+.b-manager { background: #fff1d6; color: #9a5b00; }
 .b-low { background: var(--red-soft); color: var(--red); }
 .b-type { background: #eef2f6; color: #475569; text-transform: uppercase; font-size: 10.5px; letter-spacing: .6px; }
 

@@ -158,7 +158,7 @@ app.put('/api/settings', auth, owner, wrap((req) => {
 // ---------- users ----------
 // role = access (owner sees everything, agent sees their own work); agent_type = profit share rules.
 function roleFrom(b) {
-  const role = b.role === 'owner' ? 'owner' : 'agent';
+  const role = ['owner', 'manager'].includes(b.role) ? b.role : 'agent';
   const types = ['commission', 'sales', 'salaried'];
   const agent_type = types.includes(b.agent_type) ? b.agent_type : types.includes(b.role) ? b.role : role === 'owner' ? 'commission' : 'sales';
   return { role, agent_type };
@@ -208,10 +208,10 @@ function customerBody(b, user, existing = null) {
   const agentId = L.int(b.agent_id) || null;
   if (agentId && !db.prepare('SELECT 1 FROM users WHERE id = ?').get(agentId)) throw L.bad('Choose a valid agent');
   const phone = L.str(b.phone, 30), eid = L.str(b.emirates_id, 30);
-  if (user.role !== 'owner' && hiddenDuplicate(user, phone, eid, existing?.id)) {
+  if (!L.managesAll(user) && hiddenDuplicate(user, phone, eid, existing?.id)) {
     throw L.bad('This mobile number or Emirates ID is already registered as another agent’s customer. Ask the owner to assign the customer to you.');
   }
-  const shared = user.role === 'owner' ? (b.shared === true || b.shared === 1 || b.shared === '1' ? 1 : 0) : existing?.shared ?? 0;
+  const shared = L.managesAll(user) ? (b.shared === true || b.shared === 1 || b.shared === '1' ? 1 : 0) : existing?.shared ?? 0;
   return [name, phone, L.str(b.email, 120), eid, L.str(b.company, 150), L.str(b.trade_license, 60), L.str(b.notes, 1000), agentId, shared];
 }
 // A customer with the same mobile (last 9 digits) or Emirates ID that this agent is not allowed to see.
@@ -265,7 +265,7 @@ app.put('/api/customers/:id', auth, wrap((req) => {
   const cid = id(req);
   const existing = db.prepare('SELECT * FROM customers WHERE id = ?').get(cid);
   if (!existing) throw L.notFound('Customer');
-  if (req.user.role !== 'owner' && existing.created_by !== req.user.id && existing.agent_id !== req.user.id) throw new L.HttpError(403, 'Only the owner can edit this customer');
+  if (!L.managesAll(req.user) && existing.created_by !== req.user.id && existing.agent_id !== req.user.id) throw new L.HttpError(403, 'Only the owner or a manager can edit this customer');
   db.prepare('UPDATE customers SET name=?, phone=?, email=?, emirates_id=?, company=?, trade_license=?, notes=?, agent_id=?, shared=? WHERE id=?').run(...customerBody(req.body || {}, req.user, existing), cid);
   return { ok: true };
 }));
@@ -296,8 +296,8 @@ app.put('/api/services/:id', auth, owner, wrap((req) => {
 app.get('/api/accounts', auth, wrap((req) => {
   if (req.user.role === 'owner') return L.listAccounts({ includeInactive: !!req.query.all });
   // Agents need the names to pick wallets and record payments, but not the company's balances.
-  // Salaried staff also see the govt-fee wallets' and cards' balances (read-only).
-  const showBalance = (a) => req.user.agent_type === 'salaried' && ['wallet', 'card'].includes(a.type);
+  // Salaried staff and managers also see the govt-fee wallets' and cards' balances (read-only).
+  const showBalance = (a) => (req.user.agent_type === 'salaried' || req.user.role === 'manager') && ['wallet', 'card'].includes(a.type);
   return L.listAccounts().map((a) => (showBalance(a) ? a : { id: a.id, name: a.name, type: a.type, active: a.active }));
 }));
 app.post('/api/accounts', auth, owner, wrap((req) => ({ id: L.saveAccount(req.body || {}, req.user) })));
@@ -318,8 +318,9 @@ app.get('/api/invoices', auth, wrap((req) => {
   const params = [];
   if (L.isDate(q.from)) { where.push('i.date >= ?'); params.push(q.from); }
   if (L.isDate(q.to)) { where.push('i.date <= ?'); params.push(q.to); }
-  if (req.user.role !== 'owner') where.push(L.invoiceScope(req.user).replace(/^ AND /, ''));
-  const agent = req.user.role === 'owner' ? L.int(q.agent_id) : null;
+  const scope = L.invoiceScope(req.user);
+  if (scope) where.push(scope.replace(/^ AND /, ''));
+  const agent = L.managesAll(req.user) ? L.int(q.agent_id) : null;
   if (agent) { where.push('(i.agent_id = ? OR i.source_id = ? OR EXISTS (SELECT 1 FROM invoice_items w WHERE w.invoice_id = i.id AND w.worker_id = ?))'); params.push(agent, agent, agent); }
   if (L.int(q.customer_id)) { where.push('i.customer_id = ?'); params.push(L.int(q.customer_id)); }
   if (['draft', 'issued', 'void'].includes(q.status)) { where.push('i.status = ?'); params.push(q.status); }

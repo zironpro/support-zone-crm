@@ -173,25 +173,28 @@ function getInvoice(id) {
 
 // Agents can open invoices they prepared, brought the client for, or worked on.
 function canAccessInvoice(user, inv) {
-  if (user.role === 'owner' || inv.agent_id === user.id || inv.source_id === user.id) return true;
+  if (managesAll(user) || inv.agent_id === user.id || inv.source_id === user.id) return true;
   return !!db.prepare('SELECT 1 FROM invoice_items WHERE invoice_id = ? AND worker_id = ?').get(inv.id, user.id);
 }
 
 // SQL filter with the same rule, for lists and reports.
 function invoiceScope(user, alias = 'i') {
-  if (user.role === 'owner') return '';
+  if (managesAll(user)) return '';
   const u = Number(user.id);
   return ` AND (${alias}.agent_id = ${u} OR ${alias}.source_id = ${u} OR EXISTS (SELECT 1 FROM invoice_items sx WHERE sx.invoice_id = ${alias}.id AND sx.worker_id = ${u}))`;
 }
 
 const userExists = (id) => !!db.prepare('SELECT 1 FROM users WHERE id = ?').get(id);
 
+// Owners and managers work with every invoice and customer; agents only with their own.
+const managesAll = (user) => user.role === 'owner' || user.role === 'manager';
+
 // Agents only see customers they added or brought in, plus shared ones such as the walk-in customer.
 function canSeeCustomer(user, c) {
-  return user.role === 'owner' || c.shared === 1 || c.created_by === user.id || c.agent_id === user.id;
+  return managesAll(user) || c.shared === 1 || c.created_by === user.id || c.agent_id === user.id;
 }
 function customerScope(user, alias = 'c') {
-  if (user.role === 'owner') return '';
+  if (managesAll(user)) return '';
   const u = Number(user.id);
   return ` AND (${alias}.shared = 1 OR ${alias}.created_by = ${u} OR ${alias}.agent_id = ${u})`;
 }
@@ -358,10 +361,10 @@ function saveInvoice(body, user, id = null) {
       if (!existing) throw notFound('Invoice');
       if (!canAccessInvoice(user, existing)) throw forbidden();
       if (existing.status === 'void') throw bad('A void invoice cannot be edited');
-      if (existing.status === 'issued' && user.role !== 'owner') throw bad('Only the owner can edit an issued invoice');
+      if (existing.status === 'issued' && !managesAll(user)) throw bad('Only the owner or a manager can edit an issued invoice');
     }
     if (!canSeeCustomer(user, customer) && existing?.customer_id !== customer_id) throw bad('Choose one of your own customers');
-    const ownerPick = user.role === 'owner' && int(body.agent_id) && userExists(int(body.agent_id)) ? int(body.agent_id) : null;
+    const ownerPick = managesAll(user) && int(body.agent_id) && userExists(int(body.agent_id)) ? int(body.agent_id) : null;
     const agentId = ownerPick || existing?.agent_id || user.id;
     const items = parseItems(body.items, user, agentId);
     const willIssue = existing?.status === 'issued' || !!body.issue;
@@ -407,7 +410,7 @@ function issueInvoice(id, user, payment) {
 }
 
 function voidInvoice(id, user, { reason, refund_wallets = true, refund_payments = true, date = null } = {}) {
-  if (user.role !== 'owner') throw forbidden();
+  if (!managesAll(user)) throw forbidden();
   const why = str(reason, 300);
   if (!why) throw bad('Enter a reason for voiding');
   tx(() => {
@@ -451,7 +454,7 @@ function recordPayment(invoiceId, body, user, allowRefund = false) {
   const target = String(body.account_id ?? '');
   if (!heldBy && target.startsWith('held')) heldBy = int(target.split(':')[1]) || user.id;
   if (heldBy) {
-    if (user.role !== 'owner' && heldBy !== user.id) throw forbidden();
+    if (!managesAll(user) && heldBy !== user.id) throw forbidden();
     if (!userExists(heldBy)) throw bad('Choose who kept the cash');
   } else {
     accountId = int(target);
@@ -563,6 +566,6 @@ module.exports = {
   HttpError, bad, notFound, forbidden, str, int, fils, isDate, dateOr,
   hashPassword, checkPassword, validatePassword,
   accountBalance, listAccounts, getAccount, saveAccount, createTransfer, deleteTransfer, createAdjustment,
-  canSeeCustomer, customerScope, getInvoice, canAccessInvoice, invoiceScope, saveInvoice, issueInvoice, voidInvoice, deleteDraft, computeShares,
+  managesAll, canSeeCustomer, customerScope, getInvoice, canAccessInvoice, invoiceScope, saveInvoice, issueInvoice, voidInvoice, deleteDraft, computeShares,
   recordPayment, deletePayment, createSettlement, deleteSettlement, backfillShares, saveExpense, deleteExpense,
 };

@@ -11,7 +11,9 @@ const money = (f) => (Number(f || 0) / 100).toLocaleString('en-US', { minimumFra
 const fixed = (f) => (Number(f || 0) / 100).toFixed(2);
 const toFils = (v) => { const n = parseFloat(String(v ?? '').replace(/,/g, '')); return Number.isFinite(n) ? Math.round(n * 100) : 0; };
 const isOwner = () => S.me?.role === 'owner';
-const seesWallets = () => isOwner() || S.me?.agent_type === 'salaried'; // salaried staff see govt-fee wallet balances, read-only
+// Managers see and manage every invoice and customer (and can edit / cancel issued invoices), but not money or settings.
+const managesAll = () => isOwner() || S.me?.role === 'manager';
+const seesWallets = () => managesAll() || S.me?.agent_type === 'salaried'; // others than the owner see govt-fee wallet balances, read-only
 const fmtDate = (d) => {
   if (!d) return '';
   const [y, m, day] = d.slice(0, 10).split('-').map(Number);
@@ -75,7 +77,7 @@ const TYPE_LABEL = { cash: 'Cash', bank: 'Bank', wallet: 'e-Wallet', card: 'Card
 const METHOD_LABEL = { cash: 'Cash', card: 'Card (POS)', bank: 'Bank transfer', cheque: 'Cheque', other: 'Other' };
 const KIND_LABEL = { opening: 'Opening', topup: 'Top-up', transfer: 'Transfer out', govt_fee: 'Govt fee', govt_refund: 'Govt refund', receipt: 'Receipt', refund: 'Refund', expense: 'Expense', adjustment: 'Adjustment', settlement: 'From agent', payout: 'Paid to agent' };
 const EXPENSE_CATEGORIES = ['Rent', 'Salaries', 'Commission', 'Utilities (ADDC / water)', 'Internet & phone', 'Office supplies', 'Printing & stationery', 'Transport', 'Marketing', 'Bank charges', 'Company licence & govt', 'Maintenance', 'Miscellaneous'];
-const ROLE_LABEL = (u) => (u.role === 'owner' ? 'Owner' : { commission: 'Commission agent', salaried: 'Salaried staff' }[u.agent_type] || 'Sales agent');
+const ROLE_LABEL = (u) => (u.role === 'owner' ? 'Owner' : u.role === 'manager' ? 'Manager' : { commission: 'Commission agent', salaried: 'Salaried staff' }[u.agent_type] || 'Sales agent');
 const SHARE_ROLE = { company: 'company', source: 'brought client', worker: 'did the work' };
 const RULE_LABEL = { standard: 'Shared', company: 'Company 100%' };
 const SHARE_TYPE_LABEL = { commission: 'Commission agent rules', sales: 'Sales agent rules', salaried: 'No share (salaried)' };
@@ -292,7 +294,7 @@ function renderShell() {
   const nav = [
     ['#/', 'dash', 'Dashboard'],
     ['#/invoices', 'inv', 'Invoices'],
-    ['#/customers', 'cust', isOwner() ? 'Customers' : 'My customers'],
+    ['#/customers', 'cust', managesAll() ? 'Customers' : 'My customers'],
     ['#/services', 'svc', 'Services & fees'],
     isOwner() ? ['#/wallets', 'wallet', 'Wallets & accounts'] : ['#/me', 'exp', 'My account'],
     !isOwner() && seesWallets() && ['#/wallets', 'wallet', 'Wallet balances'],
@@ -387,12 +389,12 @@ function receiveOptions(accounts, users, selected) {
   const recv = accounts.filter((a) => ['cash', 'bank'].includes(a.type) && a.active !== 0);
   const opt = (v, l) => `<option value="${esc(v)}" ${String(v) === String(selected ?? '') ? 'selected' : ''}>${esc(l)}</option>`;
   const company = `<optgroup label="Company account">${recv.map((a) => opt(a.id, a.name)).join('')}</optgroup>`;
-  if (!isOwner()) return opt('held', 'Kept by me (cash with me)') + company;
+  if (!managesAll()) return opt('held', 'Kept by me (cash with me)') + company;
   const agents = users.filter((u) => u.role !== 'owner' && u.active !== 0);
   return company + (agents.length ? `<optgroup label="Agent keeps the cash">${agents.map((u) => opt(`held:${u.id}`, `Kept by ${u.name}`)).join('')}</optgroup>` : '');
 }
 // Agents keep the cash they collect by default; salaried staff put it in the company cash drawer.
-const defaultReceive = (accounts, method) => (!isOwner() && S.me.agent_type !== 'salaried' && method === 'cash' ? 'held' : defaultMoneyAccount(accounts, method));
+const defaultReceive = (accounts, method) => (!managesAll() && S.me.agent_type !== 'salaried' && method === 'cash' ? 'held' : defaultMoneyAccount(accounts, method));
 
 function paymentFields(accounts, users, { amount, date = S.today } = {}) {
   return `<div class="form-grid">
@@ -421,7 +423,7 @@ function customerModal(c, onSaved, prefill = {}, users = []) {
       ${field('Trade licence no.', 'trade_license', { value: v.trade_license })}
       ${selectField('Client brought by', 'agent_id', userOptions(users, { none: 'Walk-in / nobody', keep: v.agent_id }), v.agent_id ?? '', { cls: 'full', hint: 'Filled in automatically as “Client brought by” on this client’s invoices' })}
       <label class="f full">Notes<textarea name="notes">${esc(v.notes || '')}</textarea></label>
-      ${isOwner() ? `<label class="f check full"><input type="checkbox" name="shared" ${v.shared ? 'checked' : ''}> Shared with all agents <span class="hint">— otherwise only the agent who added the customer (and the agent who brought them) can see it</span></label>` : ''}
+      ${managesAll() ? `<label class="f check full"><input type="checkbox" name="shared" ${v.shared ? 'checked' : ''}> Shared with all agents <span class="hint">— otherwise only the agent who added the customer (and the agent who brought them) can see it</span></label>` : ''}
     </div>`,
     onSubmit: async (d) => {
       const r = c ? await api('/customers/' + c.id, { method: 'PUT', body: d }) : await api('/customers', { method: 'POST', body: d });
@@ -543,7 +545,7 @@ async function Invoices(params, query, ctx) {
   const from = query.from ?? '', to = query.to ?? '';
   const [rows, users] = await Promise.all([
     api('/invoices' + qs({ ...query })),
-    isOwner() ? api('/users') : Promise.resolve([]),
+    managesAll() ? api('/users') : Promise.resolve([]),
   ]);
   if (stale(ctx)) return;
   const sum = (k) => rows.filter((r) => r.status === 'issued').reduce((s, r) => s + r[k], 0);
@@ -552,7 +554,7 @@ async function Invoices(params, query, ctx) {
     <form class="filters" id="flt">
       ${field('Search', 'q', { value: query.q, placeholder: 'Invoice no., customer, phone, applicant, ref…', cls: 'grow' })}
       ${selectField('Status', 'status', [['', 'All'], ['issued', 'Issued'], ['unpaid', 'Unpaid / partial'], ['draft', 'Drafts'], ['void', 'Void']], query.status)}
-      ${isOwner() ? selectField('Agent', 'agent_id', [['', 'All agents'], ...users.map((u) => [u.id, u.name])], query.agent_id) : ''}
+      ${managesAll() ? selectField('Agent', 'agent_id', [['', 'All agents'], ...users.map((u) => [u.id, u.name])], query.agent_id) : ''}
       ${rangeInputs(from, to)}
       ${query.customer_id ? `<input type="hidden" name="customer_id" value="${esc(query.customer_id)}">` : ''}
     </form>
@@ -649,7 +651,7 @@ async function InvoiceEditor(params, query, ctx) {
         <div class="card"><div class="bd"><div class="form-grid">
           <div class="full"><label class="f" style="margin-bottom:5px">Customer *</label><div id="cust"></div></div>
           <label class="f">Invoice date<input type="date" id="inv-date" value="${esc(inv?.date || S.today)}"></label>
-          ${isOwner() ? `<label class="f">Prepared by<select id="inv-agent">${opts(userOptions(users, { keep: st.agent_id }), st.agent_id)}</select></label>`
+          ${managesAll() ? `<label class="f">Prepared by<select id="inv-agent">${opts(userOptions(users, { keep: st.agent_id }), st.agent_id)}</select></label>`
             : `<label class="f">Prepared by<input disabled value="${esc(S.me.name)}"></label>`}
           <label class="f full">Client brought by<select id="inv-source">${opts(userOptions(users, { none: 'Walk-in — nobody brought this client', keep: st.source_id }), st.source_id)}</select><span class="hint" id="source-hint"></span></label>
         </div></div></div>
@@ -870,7 +872,7 @@ async function InvoiceView(params, query, ctx) {
   const [inv, accounts, users] = await Promise.all([api('/invoices/' + params.id), api('/accounts'), api('/users')]);
   if (stale(ctx)) return;
   const issued = inv.status === 'issued';
-  const canEdit = inv.status === 'draft' || (issued && isOwner());
+  const canEdit = inv.status === 'draft' || (issued && managesAll());
   setTitle(inv.number || `Draft invoice #${inv.id}`, `
     <a class="btn" target="_blank" href="/print/invoice/${inv.id}">${icon('print')}<span class="hide-sm">Print A4</span></a>
     <a class="btn" target="_blank" href="/print/invoice/${inv.id}?format=thermal"><span>80mm receipt</span></a>`);
@@ -884,7 +886,7 @@ async function InvoiceView(params, query, ctx) {
       ${inv.status === 'draft' ? '<button class="btn primary" id="issue">Issue invoice</button>' : ''}
       ${canEdit ? `<a class="btn" href="#/invoices/${inv.id}/edit">Edit</a>` : ''}
       ${inv.status === 'draft' ? '<button class="btn danger" id="del">Delete draft</button>' : ''}
-      ${issued && isOwner() ? '<button class="btn danger" id="void">Void</button>' : ''}
+      ${issued && managesAll() ? '<button class="btn danger" id="void">Cancel (void)</button>' : ''}
     </div>
     <div class="inv-layout">
       <div class="stack">
@@ -983,15 +985,15 @@ async function InvoiceView(params, query, ctx) {
 
 // ---------- customers ----------
 async function Customers(params, query, ctx) {
-  setTitle(isOwner() ? 'Customers' : 'My customers', '<button class="btn" id="add-cust">+ New customer</button>');
+  setTitle(managesAll() ? 'Customers' : 'My customers', '<button class="btn" id="add-cust">+ New customer</button>');
   const [rows, users] = await Promise.all([api('/customers' + qs({ q: query.q, limit: 500 })), api('/users')]);
   if (stale(ctx)) return;
   $('#view').innerHTML = `
-    ${isOwner() ? '' : '<div class="note" style="margin-bottom:14px">These are the customers you added or brought in, plus shared ones like Walk-in. Other agents cannot see your customers, and you cannot see theirs.</div>'}
+    ${managesAll() ? '' : '<div class="note" style="margin-bottom:14px">These are the customers you added or brought in, plus shared ones like Walk-in. Other agents cannot see your customers, and you cannot see theirs.</div>'}
     <form class="filters" id="flt">${field('Search', 'q', { value: query.q, placeholder: 'Name, mobile, Emirates ID, company, email…', cls: 'grow' })}<button class="btn">Search</button></form>
-    <div class="card"><div class="bd flush table-wrap">${rows.length ? `<table class="t" id="tbl"><thead><tr><th>Customer</th><th>Mobile</th><th>Emirates ID</th><th>Client of</th>${isOwner() ? '<th>Added by</th>' : ''}<th class="num">Invoices</th><th class="num">Balance due</th></tr></thead><tbody>
+    <div class="card"><div class="bd flush table-wrap">${rows.length ? `<table class="t" id="tbl"><thead><tr><th>Customer</th><th>Mobile</th><th>Emirates ID</th><th>Client of</th>${managesAll() ? '<th>Added by</th>' : ''}<th class="num">Invoices</th><th class="num">Balance due</th></tr></thead><tbody>
       ${rows.map((c) => `<tr class="click" data-go="#/customers/${c.id}"><td><b>${esc(c.name)}</b> ${c.shared ? '<span class="badge b-owner">Shared</span>' : ''}<div class="sub">${esc(c.company || '')}</div></td><td>${esc(c.phone || '')}</td><td>${esc(c.emirates_id || '')}</td>
-        <td>${c.agent_name ? esc(c.agent_name) : '<span class="muted">Walk-in</span>'}</td>${isOwner() ? `<td class="sub">${esc(c.created_by_name || '')}</td>` : ''}
+        <td>${c.agent_name ? esc(c.agent_name) : '<span class="muted">Walk-in</span>'}</td>${managesAll() ? `<td class="sub">${esc(c.created_by_name || '')}</td>` : ''}
         <td class="num">${c.invoices}</td><td class="num">${c.balance > 0 ? `<b style="color:var(--red)">${money(c.balance)}</b>` : '—'}</td></tr>`).join('')}
     </tbody></table>` : '<div class="empty">No customers found</div>'}</div></div>`;
   bindFilters($('#flt'), '#/customers');
@@ -1004,7 +1006,7 @@ async function CustomerView(params, query, ctx) {
   if (stale(ctx)) return;
   setTitle(c.name, `<button class="btn" id="edit">Edit</button><a class="btn" href="#/invoices/new?customer=${c.id}">New invoice for customer</a>`);
   const info = [['Mobile', c.phone], ['Email', c.email], ['Emirates ID', c.emirates_id], ['Company', c.company], ['Trade licence', c.trade_license], ['Client of', c.agent_name || 'Walk-in'],
-    ['Added by', isOwner() && c.created_by_name], ['Visible to', isOwner() && (c.shared ? 'All agents' : 'Only the agent who added / brought them')]].filter(([, v]) => v);
+    ['Added by', managesAll() && c.created_by_name], ['Visible to', managesAll() && (c.shared ? 'All agents' : 'Only the agent who added / brought them')]].filter(([, v]) => v);
   $('#view').innerHTML = `<div class="stack">
     <div class="grid g3">
       <div class="card stat"><div class="k">Total billed</div><div class="v"><small>AED</small>${money(c.totals.billed)}</div><div class="s">${c.totals.n} issued invoices</div></div>
@@ -1357,7 +1359,7 @@ async function Reports(params, query, ctx) {
         <tfoot><tr><td>Total profit shared</td><td class="num">${tot('brought')}</td><td class="num">${tot('jobs')}</td><td class="num">${money(tot('as_source'))}</td><td class="num">${money(tot('as_worker'))}</td><td class="num">${money(tot('as_company'))}</td><td class="num">${money(tot('total'))}</td></tr></tfoot></table>`;
     } else if (by === 'agent') {
       table = `<table class="t" id="tbl"><thead><tr><th>Prepared by</th><th class="num">Invoices</th><th class="num">Govt fees</th><th class="num">Service fees</th><th class="num">Discount</th><th class="num">Profit</th><th class="num">Total sales</th><th class="num">Collected</th><th class="num">Outstanding</th></tr></thead><tbody>
-        ${d.rows.map((r) => `<tr class="click" data-go="#/invoices${qs({ agent_id: isOwner() ? r.id : '', from, to, status: 'issued' })}"><td><b>${esc(r.name)}</b> <span class="badge b-${r.role}">${r.role}</span></td><td class="num">${r.invoices}</td><td class="num">${money(r.govt)}</td><td class="num">${money(r.service)}</td><td class="num">${money(r.discount)}</td>
+        ${d.rows.map((r) => `<tr class="click" data-go="#/invoices${qs({ agent_id: managesAll() ? r.id : '', from, to, status: 'issued' })}"><td><b>${esc(r.name)}</b> <span class="badge b-${r.role}">${r.role}</span></td><td class="num">${r.invoices}</td><td class="num">${money(r.govt)}</td><td class="num">${money(r.service)}</td><td class="num">${money(r.discount)}</td>
           <td class="num"><b>${money(r.profit)}</b></td><td class="num">${money(r.total)}</td><td class="num">${money(r.paid)}</td><td class="num">${r.due > 0 ? `<span style="color:var(--red)">${money(r.due)}</span>` : '—'}</td></tr>`).join('')}</tbody>
         <tfoot><tr><td>Total</td><td class="num">${tot('invoices')}</td><td class="num">${money(tot('govt'))}</td><td class="num">${money(tot('service'))}</td><td class="num">${money(tot('discount'))}</td><td class="num">${money(tot('profit'))}</td><td class="num">${money(tot('total'))}</td><td class="num">${money(tot('paid'))}</td><td class="num">${money(tot('due'))}</td></tr></tfoot></table>`;
     } else if (by === 'service') {
@@ -1471,6 +1473,7 @@ async function Users(params, query, ctx) {
   const rows = await api('/users');
   if (stale(ctx)) return;
   $('#view').innerHTML = `<div class="note" style="margin-bottom:14px"><b>Owner</b>: full access to wallets, agent accounts, expenses, reports and settings. The owner also earns a personal share like an agent (set by “Profit share”), kept separate from the company's profit.
+    <b>Manager</b>: sees and manages all invoices and customers, can change and cancel (void) issued invoices, and sees the wallet balances — but not settings, users, expenses, agent accounts or profit reports.
     <b>Sales agent</b> and <b>Commission agent</b>: create customers &amp; invoices, record payments, and see only the invoices they prepared, brought the client for, or worked on — plus their own account.
     <b>Salaried staff</b> work the same way but earn no profit share — their part goes to the company, and cash they collect goes to the cash drawer by default.
     Profit share: <b>commission agents</b> earn ⅓ for bringing a client and ⅓ for doing the work (½ on walk-ins); <b>sales agents</b> earn ⅓ only for bringing a client.</div>
@@ -1483,7 +1486,7 @@ async function Users(params, query, ctx) {
     body: `<div class="form-grid">
       ${field('Full name *', 'name', { value: u?.name, required: true })}
       ${u ? `<label class="f">Username<input disabled value="${esc(u.username)}"></label>` : field('Username *', 'username', { required: true, attrs: 'autocapitalize="off"' })}
-      ${selectField('Access', 'role', [['agent', 'Agent / staff — own customers & invoices only'], ['owner', 'Owner — full access']], u?.role || 'agent', { cls: 'full' })}
+      ${selectField('Access', 'role', [['agent', 'Agent / staff — own customers & invoices only'], ['manager', 'Manager — all invoices & customers, can edit and cancel invoices'], ['owner', 'Owner — full access']], u?.role || 'agent', { cls: 'full' })}
       ${selectField('Profit share', 'agent_type', [['sales', 'Sales agent — ⅓ for bringing clients'], ['commission', 'Commission agent — ⅓ for bringing + ⅓ for the work'], ['salaried', 'Salaried staff — no profit share']], u?.agent_type || 'sales', { cls: 'full', hint: 'Owners earn a personal share too — usually “Commission agent”.' })}
       ${field('Mobile', 'phone', { value: u?.phone })}
       ${field(u ? 'New password' : 'Password *', 'password', { type: 'password', required: !u, hint: u ? 'Leave blank to keep the current password' : 'At least 6 characters', attrs: 'autocomplete="new-password"', cls: 'full' })}

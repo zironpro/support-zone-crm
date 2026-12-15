@@ -56,7 +56,7 @@ function dashboard(user) {
     today: salesSummary(user, t, t),
     month: salesSummary(user, m, t),
     receivables: receivablesTotal(user),
-    wallets: user.role === 'owner' ? listAccounts() : user.agent_type === 'salaried' ? listAccounts({ types: ['wallet', 'card'] }) : [],
+    wallets: user.role === 'owner' ? listAccounts() : user.role === 'manager' || user.agent_type === 'salaried' ? listAccounts({ types: ['wallet', 'card'] }) : [],
     recent: db.prepare(`
       SELECT i.id, i.number, i.date, i.status, i.total, c.name AS customer_name, u.name AS agent_name,
              COALESCE((SELECT SUM(amount) FROM payments WHERE invoice_id = i.id),0) AS paid

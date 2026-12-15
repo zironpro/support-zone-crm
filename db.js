@@ -38,18 +38,21 @@ CREATE TABLE IF NOT EXISTS account_txns (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );`;
 
-const TABLES = `
-CREATE TABLE IF NOT EXISTS users (
+// role = access: owner (everything), manager (all invoices & customers, can edit and cancel invoices), agent (own work).
+const usersTable = (name) => `
+CREATE TABLE IF NOT EXISTS ${name} (
   id            INTEGER PRIMARY KEY,
   name          TEXT NOT NULL,
   username      TEXT NOT NULL UNIQUE COLLATE NOCASE,
   password_hash TEXT NOT NULL,
-  role          TEXT NOT NULL CHECK (role IN ('owner','agent')),
+  role          TEXT NOT NULL CHECK (role IN ('owner','manager','agent')),
   agent_type    TEXT NOT NULL DEFAULT 'sales',   -- profit share rules: 'commission', 'sales' or 'salaried' (owners too)
   phone         TEXT,
   active        INTEGER NOT NULL DEFAULT 1,
   created_at    TEXT NOT NULL DEFAULT (datetime('now'))
-);
+);`;
+
+const TABLES = `${usersTable('users')}
 
 CREATE TABLE IF NOT EXISTS sessions (
   token      TEXT PRIMARY KEY,
@@ -223,6 +226,14 @@ function migrate() {
     }
     db.exec(TABLES);
     addColumn('users', 'agent_type', `TEXT NOT NULL DEFAULT 'sales'`);
+    // Managers: the allowed roles are part of the users table, so it is rebuilt with the same rows and ids.
+    if (!tableSql('users').includes("'manager'")) {
+      db.exec(`${usersTable('users_new')}
+        INSERT INTO users_new (id, name, username, password_hash, role, agent_type, phone, active, created_at)
+          SELECT id, name, username, password_hash, role, agent_type, phone, active, created_at FROM users;
+        DROP TABLE users;
+        ALTER TABLE users_new RENAME TO users;`);
+    }
     addColumn('customers', 'agent_id', 'INTEGER REFERENCES users(id)');
     if (!columns('customers').includes('shared')) {
       addColumn('customers', 'shared', 'INTEGER NOT NULL DEFAULT 0');
