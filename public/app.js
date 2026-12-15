@@ -11,6 +11,7 @@ const money = (f) => (Number(f || 0) / 100).toLocaleString('en-US', { minimumFra
 const fixed = (f) => (Number(f || 0) / 100).toFixed(2);
 const toFils = (v) => { const n = parseFloat(String(v ?? '').replace(/,/g, '')); return Number.isFinite(n) ? Math.round(n * 100) : 0; };
 const isOwner = () => S.me?.role === 'owner';
+const seesWallets = () => isOwner() || S.me?.agent_type === 'salaried'; // salaried staff see govt-fee wallet balances, read-only
 const fmtDate = (d) => {
   if (!d) return '';
   const [y, m, day] = d.slice(0, 10).split('-').map(Number);
@@ -293,7 +294,8 @@ function renderShell() {
     ['#/invoices', 'inv', 'Invoices'],
     ['#/customers', 'cust', isOwner() ? 'Customers' : 'My customers'],
     ['#/services', 'svc', 'Services & fees'],
-    isOwner() ? ['#/wallets', 'wallet', 'Wallets & accounts'] : ['#/me', 'wallet', 'My account'],
+    isOwner() ? ['#/wallets', 'wallet', 'Wallets & accounts'] : ['#/me', 'exp', 'My account'],
+    !isOwner() && seesWallets() && ['#/wallets', 'wallet', 'Wallet balances'],
     isOwner() && ['#/agents', 'agents', 'Agent accounts'],
     isOwner() && ['#/expenses', 'exp', 'Expenses'],
     ['#/reports', 'rep', 'Reports'],
@@ -443,6 +445,23 @@ async function Dashboard(params, query, ctx) {
     ${stat('Outstanding', d.receivables, 'Unpaid customer balances')}
   </div>`;
 
+  if (!isOwner() && seesWallets()) {
+    const b = d.me.balance;
+    $('#view').innerHTML = `<div class="stack">${today}
+      <div class="grid g2">
+        <div class="card"><div class="hd"><h3>Govt fee wallets &amp; cards</h3><a class="small" href="#/wallets">All balances</a></div><div class="bd flush">
+          ${d.wallets.length ? `<table class="t"><thead><tr><th>Wallet / card</th><th class="num">Available (AED)</th></tr></thead><tbody>
+            ${d.wallets.map((w) => `<tr><td><b>${esc(w.name)}</b> <span class="badge b-type">${TYPE_LABEL[w.type]}</span> ${w.low ? '<span class="badge b-low">Low</span>' : ''}</td><td class="num">${money(w.available)}</td></tr>`).join('')}
+          </tbody></table>` : '<div class="empty">No wallets yet</div>'}
+          ${b > 0 ? `<div class="bd small" style="border-top:1px solid var(--line)">You are holding <b>AED ${money(b)}</b> cash for the company — <a href="#/me">see my account</a></div>` : ''}
+        </div></div>
+        ${recentCard(d.recent)}
+      </div>
+    </div>`;
+    $$('[data-go]').forEach((tr) => tr.addEventListener('click', () => { location.hash = tr.dataset.go; }));
+    return;
+  }
+
   if (!isOwner()) {
     const b = d.me.balance;
     $('#view').innerHTML = `<div class="stack">${today}
@@ -580,7 +599,6 @@ async function InvoiceEditor(params, query, ctx) {
       govt_fee: it.govt_fee, service_fee: it.service_fee, account_id: it.account_id, worker_id: it.worker_id || inv.agent_id, share_rule: it.share_rule || 'standard',
     })) : [],
     discount: inv?.discount || 0,
-    payTouched: false,
   };
   const blank = () => ({ service_id: null, name: '', description: '', ref_no: '', qty: 1, govt_fee: 0, service_fee: 0, account_id: feeAccounts[0]?.id || null, worker_id: st.agent_id, share_rule: 'standard' });
   if (!inv) st.items.push(blank());
@@ -659,12 +677,12 @@ async function InvoiceEditor(params, query, ctx) {
           <div id="wallet-check" style="margin-top:10px"></div>
           <p class="hint" style="margin:10px 0 0">The customer invoice shows one amount per service (govt fee + service charge combined).</p>
         </div></div>
-        ${!isIssued ? `<div class="card"><div class="hd"><h3>Payment received now</h3></div><div class="bd"><div class="form-grid" id="pay">
-          ${moneyField('Amount (AED)', 'amount', null, { attrs: 'id="pay-amount"' })}
+        ${!isIssued ? `<div class="card"><div class="hd"><h3>Payment received now</h3><button type="button" class="btn sm" id="pay-full">Paid in full</button></div><div class="bd"><div class="form-grid" id="pay">
+          ${moneyField('Amount (AED)', 'amount', null, { attrs: 'id="pay-amount"', placeholder: '0.00' })}
           ${selectField('Method', 'method', Object.entries(METHOD_LABEL), 'cash', { attrs: 'id="pay-method"' })}
           <label class="f full">Received into<select id="pay-account">${receiveOptions(recvAccounts, users, defaultReceive(recvAccounts, 'cash'))}</select></label>
           ${field('Reference', 'reference', { attrs: 'id="pay-ref"', placeholder: 'Optional', cls: 'full' })}
-        </div><p class="hint" style="margin:8px 0 0">Set 0 if the customer will pay later.</p></div></div>` : ''}
+        </div><p class="hint" style="margin:8px 0 0">Leave empty and the invoice is saved as <b>unpaid</b>. Use “Paid in full” when the customer pays now.</p></div></div>` : ''}
         <div class="card"><div class="bd stack" style="gap:8px">
           <div class="err hidden" id="inv-err"></div>
           ${isIssued ? '<button class="btn primary" id="btn-issue">Save changes</button>'
@@ -703,7 +721,6 @@ async function InvoiceEditor(params, query, ctx) {
       const bad = avail != null && amt > avail;
       return `<div class="wallet-check ${bad ? 'bad' : ''}"><span>${esc(a.name)}</span><span>needs <b>${money(amt)}</b>${avail != null ? ` · avail ${money(avail)}` : ''}</span></div>`;
     }).join('');
-    if (!st.payTouched && $('#pay-amount')) $('#pay-amount').value = fixed(total);
     return total;
   }
 
@@ -760,7 +777,7 @@ async function InvoiceEditor(params, query, ctx) {
     renderItems();
     recalc();
   });
-  $('#pay-amount')?.addEventListener('input', () => { st.payTouched = true; });
+  $('#pay-full')?.addEventListener('click', () => { $('#pay-amount').value = fixed(recalc()); });
   $('#pay-method')?.addEventListener('change', (e) => { const v = defaultReceive(recvAccounts, e.target.value); if (v) $('#pay-account').value = v; });
 
   // Customer picker
@@ -834,7 +851,7 @@ async function InvoiceEditor(params, query, ctx) {
     $$('#btn-issue,#btn-draft').forEach((b) => { b.disabled = true; });
     try {
       const r = editing ? await api('/invoices/' + inv.id, { method: 'PUT', body }) : await api('/invoices', { method: 'POST', body });
-      toast(issue ? (isIssued ? 'Invoice updated' : 'Invoice issued') : 'Draft saved');
+      toast(!issue ? 'Draft saved' : isIssued ? 'Invoice updated' : body.payment ? 'Invoice issued' : 'Invoice issued — unpaid');
       location.hash = `#/invoices/${r.id}`;
     } catch (ex) { fail(ex.message); } finally { $$('#btn-issue,#btn-draft').forEach((b) => { b.disabled = false; }); }
   }
@@ -923,15 +940,16 @@ async function InvoiceView(params, query, ctx) {
       title: 'Issue invoice',
       submit: 'Issue invoice',
       body: `<div class="note">Issuing assigns an invoice number, deducts the government fees from the selected wallets/cards and splits the profit. Total: <b>AED ${money(inv.total)}</b></div>
-        <p class="hint" style="margin:0">Payment received now (set 0 if paying later):</p>${paymentFields(accounts, users, { amount: inv.total })}`,
+        <div class="row between"><span class="hint">Payment received now — leave empty to issue it as unpaid:</span><button type="button" class="btn sm" data-full>Paid in full</button></div>${paymentFields(accounts, users, { amount: null })}`,
       onSubmit: async (d) => {
         const amount = toFils(d.amount);
         await api(`/invoices/${inv.id}/issue`, { method: 'POST', body: { payment: amount > 0 ? { ...d, amount } : null } });
-        toast('Invoice issued');
+        toast(amount > 0 ? 'Invoice issued' : 'Invoice issued — unpaid');
         router();
       },
     });
     m.form.elements.amount.required = false;
+    $('[data-full]', m.form).addEventListener('click', () => { m.form.elements.amount.value = fixed(inv.total); });
     bindPaymentMethod(m.form, accounts);
   });
   $('#del')?.addEventListener('click', async () => {
@@ -1042,7 +1060,7 @@ async function Services(params, query, ctx) {
 
 // ---------- wallets & accounts ----------
 async function Wallets(params, query, ctx) {
-  if (!isOwner()) { location.hash = '#/me'; return; }
+  if (!seesWallets()) { location.hash = '#/me'; return; }
   setTitle(isOwner() ? 'Wallets & accounts' : 'Wallet balances', isOwner() ? '<button class="btn" id="add-acc">+ Add wallet / account</button>' : '');
   const accounts = await api('/accounts' + (isOwner() ? '?all=1' : ''));
   if (stale(ctx)) return;
@@ -1060,7 +1078,8 @@ async function Wallets(params, query, ctx) {
   const fee = accounts.filter((a) => ['wallet', 'card'].includes(a.type));
   const cb = accounts.filter((a) => ['cash', 'bank'].includes(a.type));
   $('#view').innerHTML = `<div class="stack">
-    <div class="note">Government fees on each invoice are deducted from the wallet or card the agent selects. Top up prepaid wallets (or record card payments) here. The service fee is your profit.</div>
+    <div class="note">${isOwner() ? 'Government fees on each invoice are deducted from the wallet or card the agent selects. Top up prepaid wallets (or record card payments) here. The service fee is your profit.'
+      : 'Balances of the company wallets and cards used for government fees. Tell the owner when one is running low.'}</div>
     <h3>Government fee wallets &amp; cards</h3>
     ${fee.length ? `<div class="grid g3">${fee.map(card).join('')}</div>` : `<div class="card"><div class="empty">No wallets or cards yet.${isOwner() ? ' Add each card or e-wallet you use to pay government fees.' : ''}</div></div>`}
     ${isOwner() ? `<h3>Cash &amp; bank</h3>${cb.length ? `<div class="grid g3">${cb.map(card).join('')}</div>` : '<div class="card"><div class="empty">No cash or bank accounts</div></div>'}` : ''}

@@ -14,7 +14,7 @@ ready to switch on later.
 | Profit sharing | Each invoice records **who brought the client** and, per service line, **who did the work**. Commission agents earn ⅓ for bringing a client and ⅓ for doing the work (½ on walk-ins); sales agents earn ⅓ only for bringing a client; the owner earns like a commission agent, kept apart from the company's own profit; salaried staff earn nothing — every part not earned goes to the company (see the rules below). **Company-only** services such as the photocopy / Xerox machine: 100% company. A "Miscellaneous work" service covers odd jobs. |
 | Agents keep the cash | When an agent collects cash it can stay with them ("Kept by me"). Their **account** shows: cash kept − their profit share − what they already paid in = what they owe the company. They pay it back by handing over cash or **topping up a company wallet**; the owner records that under **Agent accounts → Receive**. The company pays out shares with **Pay agent**. |
 | Private customers | Agents only see customers **they added** or **brought in**, plus customers the owner marks **Shared** (the Walk-in customer is shared). If an agent tries to add a mobile number or Emirates ID that already belongs to another agent's customer, it is blocked and they are told to ask the owner. The owner sees every customer, who added it, and can share it or reassign it with "Client brought by". On shared customers, agents only see totals from their own invoices. |
-| Shared wallets | Everyone uses the same company wallets/cards. Agents don't see the company balances — only the govt-fee deductions for jobs they did. |
+| Shared wallets | Everyone uses the same company wallets/cards. Agents don't see the company balances — only the govt-fee deductions for jobs they did. **Salaried staff** can see the wallet and card balances (read-only, with low-balance alerts). |
 | Invoice with govt fee + service fee | Each line has a **Govt fee** (e.g. Emirates ID 303.00) and a **Service fee** (e.g. 30.00). Pick a service from the price list and both fill in automatically; agents can change them. |
 | Customer sees one total | The printed invoice shows **one amount per service** (303 + 30 = 333.00) and the grand total. The govt/service split, wallets and profit stay internal. |
 | Govt fees paid from different cards | Every line picks the **wallet / card** that paid the govt fee. Issuing the invoice deducts it from that wallet. If the wallet doesn't have enough, the invoice is blocked with a "top up first" message. |
@@ -91,7 +91,7 @@ The owner's personal share is kept apart from the company's own profit: the P&L 
 
 ## Daily use
 
-- **New invoice** → pick customer (or Walk-in) → check "Client brought by" → type the service → set "Done by" if someone else does the work → enter payment ("Kept by me" if the agent keeps the cash) → **Issue invoice** → print A4 or 80mm.
+- **New invoice** → pick customer (or Walk-in) → check "Client brought by" → type the service → set "Done by" if someone else does the work → if the customer pays now, click **Paid in full** (or type the amount; "Kept by me" if the agent keeps the cash) — leave it empty and the invoice is saved as **unpaid** → **Issue invoice** → print A4 or 80mm.
 - **My account** (agents) shows cash kept, profit share, what they owe and the wallet deductions for their jobs.
 - **Agent accounts** (owner) → **Receive** when an agent hands over cash or tops up a wallet; **Pay agent** to pay out shares.
 - **Record payment** on an invoice when the customer pays later.

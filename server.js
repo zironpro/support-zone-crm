@@ -296,7 +296,9 @@ app.put('/api/services/:id', auth, owner, wrap((req) => {
 app.get('/api/accounts', auth, wrap((req) => {
   if (req.user.role === 'owner') return L.listAccounts({ includeInactive: !!req.query.all });
   // Agents need the names to pick wallets and record payments, but not the company's balances.
-  return L.listAccounts().map((a) => ({ id: a.id, name: a.name, type: a.type, active: a.active }));
+  // Salaried staff also see the govt-fee wallets' and cards' balances (read-only).
+  const showBalance = (a) => req.user.agent_type === 'salaried' && ['wallet', 'card'].includes(a.type);
+  return L.listAccounts().map((a) => (showBalance(a) ? a : { id: a.id, name: a.name, type: a.type, active: a.active }));
 }));
 app.post('/api/accounts', auth, owner, wrap((req) => ({ id: L.saveAccount(req.body || {}, req.user) })));
 app.put('/api/accounts/:id', auth, owner, wrap((req) => ({ id: L.saveAccount(req.body || {}, req.user, id(req)) })));
