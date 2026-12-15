@@ -1,7 +1,7 @@
 'use strict';
 // Typing Center CRM — single-page UI. Money from the API is in fils (1 AED = 100 fils).
 
-const S = { me: null, settings: {}, today: '', nav: 0 };
+const S = { me: null, settings: {}, today: '', nav: 0, storageWarning: false };
 
 // ---------- helpers ----------
 const $ = (s, r = document) => r.querySelector(s);
@@ -239,6 +239,7 @@ function bindFilters(form, base) {
 // ---------- boot / auth ----------
 async function boot() {
   const st = await fetch('/api/setup-status').then((r) => r.json());
+  S.storageWarning = st.storageWarning;
   if (st.needsSetup) return SetupView();
   try {
     const me = await api('/me');
@@ -247,6 +248,10 @@ async function boot() {
   renderShell();
   router();
 }
+
+// Shown when the server keeps the database inside the container, where a redeploy wipes it.
+const STORAGE_WARNING = `<b>Data is not being saved permanently.</b> The database is inside the app's container, so the next deploy will erase
+  everything. In Dokploy open this app → <b>Advanced → Volumes</b>, add a <b>Volume mount</b> with path <code>/app/data</code>, then Deploy again.`;
 
 function authFrame(inner) {
   $('#app').innerHTML = `<div class="auth"><div class="card"><img src="/brand/logo.png" alt="Support Zone" class="auth-logo">${inner}</div></div>`;
@@ -271,7 +276,8 @@ function LoginView() {
 }
 
 function SetupView() {
-  authFrame(`<h1>Welcome — first-time setup</h1><p class="muted" style="margin:0">Create the owner account. You can add sales agents afterwards.</p>
+  authFrame(`${S.storageWarning ? `<div class="err" style="margin-bottom:14px;font-weight:500">${STORAGE_WARNING}</div>` : ''}
+    <h1>Welcome — first-time setup</h1><p class="muted" style="margin:0">Create the owner account. You can add sales agents afterwards.</p>
     <form id="setup"><div class="err hidden"></div>
       ${field('Business name', 'company_name', { required: true, placeholder: 'e.g. Al Noor Typing & Business Services' })}
       ${field('Your name', 'name', { required: true })}
@@ -316,6 +322,7 @@ function renderShell() {
         <div class="row" style="flex-wrap:nowrap"><button class="btn sm menu-btn" id="menu-btn" aria-label="Menu">${icon('menu')}</button><h1 id="title"></h1></div>
         <div class="row"><span id="top-actions" class="row"></span><a class="btn primary" href="#/invoices/new">${icon('plus')}<span class="hide-sm">New invoice</span></a></div>
       </div>
+      ${S.storageWarning && isOwner() ? `<div class="storage-warn">${STORAGE_WARNING}</div>` : ''}
       <div class="content" id="view"></div>
     </div>
   </div>`;

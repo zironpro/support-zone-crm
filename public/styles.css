@@ -58,6 +58,8 @@ h1, h2, h3 { margin: 0; line-height: 1.2; }
 .topbar h1 { font-size: 19px; }
 .topbar .menu-btn { display: none; }
 .content { padding: 22px 28px 60px; max-width: 1400px; }
+.storage-warn { background: var(--red-soft); color: var(--red); border-bottom: 1px solid #f3c4bd; padding: 12px 28px; font-size: 13.5px; line-height: 1.5; }
+.storage-warn code, .err code { background: #fff; padding: 1px 5px; border-radius: 4px; }
 
 /* ---------- components ---------- */
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }

@@ -4,12 +4,17 @@ const crypto = require('crypto');
 const path = require('path');
 const os = require('os');
 const fs = require('fs');
-const { db, tx, getSettings, setSettings, today } = require('./db');
+const { db, tx, getSettings, setSettings, today, DB_PATH } = require('./db');
+const { storageAtRisk } = require('./storage-check');
 const L = require('./logic');
 const R = require('./reports');
 const { renderInvoice, renderVerify } = require('./print');
 
 const PORT = Number(process.env.PORT) || 3000;
+const STORAGE_AT_RISK = storageAtRisk(DB_PATH);
+if (STORAGE_AT_RISK) {
+  console.warn(`WARNING: ${path.dirname(path.resolve(DB_PATH))} is not on a persistent volume — all data will be lost on the next deploy. Mount a volume there.`);
+}
 L.backfillShares();
 const SESSION_DAYS = 7;
 
@@ -91,7 +96,7 @@ app.get('/healthz', (req, res) => {
 // ---------- setup & auth ----------
 const needsSetup = () => db.prepare('SELECT COUNT(*) n FROM users').get().n === 0;
 
-app.get('/api/setup-status', wrap(() => ({ needsSetup: needsSetup() })));
+app.get('/api/setup-status', wrap(() => ({ needsSetup: needsSetup(), storageWarning: STORAGE_AT_RISK })));
 
 app.post('/api/setup', wrap((req, res) => {
   if (!needsSetup()) throw L.bad('Setup already completed');
@@ -125,7 +130,7 @@ app.post('/api/logout', wrap((req, res) => {
   return { ok: true };
 }));
 
-app.get('/api/me', auth, wrap((req) => ({ user: req.user, settings: publicSettings(), today: today() })));
+app.get('/api/me', auth, wrap((req) => ({ user: req.user, settings: publicSettings(), today: today(), storageWarning: STORAGE_AT_RISK })));
 
 app.post('/api/me/password', auth, wrap((req) => {
   const u = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);

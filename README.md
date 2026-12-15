@@ -124,6 +124,9 @@ The repo includes a `Dockerfile`, so Dokploy can build it directly.
 7. **Deploy**, open the domain and create the owner account on the first-time setup screen.
 
 Notes:
+- If the volume is missing, the CRM shows a red **"Data is not being saved permanently"** warning to the owner and on the
+  first-time setup screen, and logs a warning at start-up. Fix the volume before entering real data.
+  (`STORAGE_WARNING=off` silences it if the check is ever wrong for your setup.)
 - Run **one** instance only (the database is a single SQLite file).
 - The container reports health at `/healthz`.
 - Take regular backups from **Settings → Download backup** (or Dokploy volume backups if you have S3 set up).
